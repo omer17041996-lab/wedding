@@ -18,7 +18,7 @@
  */
 
 /** סיסמה משותפת. כל מי שיש לו את הדשבורד צריך אותה. שנה אותה! */
-const SECRET = 'omer-noa-2026';
+const SECRET = '';   // הסיסמה האמיתית רק ב-Code.local.gs (לא נכנס ל-git)
 
 /** שם תת-התיקייה בדרייב שבה יישמרו PDF-ים והצעות מחיר. */
 const FILES_FOLDER_NAME = 'מסמכים וחוזים';
@@ -396,7 +396,10 @@ function setup() {
 
   ss.setActiveSheet(ss.getSheetByName(SCHEMA.guests.sheet));
   filesFolder();
-  SpreadsheetApp.getUi().alert('הגיליון מוכן ✓\n\nעכשיו: Deploy ← New deployment ← Web app\nExecute as: Me | Who has access: Anyone');
+  // חלונית הסיום היא נוי בלבד. getUi() עובד רק כשההרצה מגיעה מתוך הגיליון;
+  // מעורך הסקריפט הוא זורק — ואסור שחלונית הודעה תיראה כאילו ההתקנה נכשלה.
+  var done = 'הגיליון מוכן ✓   עכשיו: פרוס ← ניהול פריסות ← עיפרון ← גרסה: גרסה חדשה ← פרוס';
+  try { SpreadsheetApp.getUi().alert(done); } catch (err) { Logger.log(done); }
 }
 
 /** נתוני התחלה – אותם נתונים שהיו בדשבורד. אפשר למחוק הכל ולהזין את שלכם. */

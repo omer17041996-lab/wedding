@@ -452,6 +452,7 @@ function pull(){
     S.settings = Object.assign({}, DEFAULT_SETTINGS, S.settings, d.settings||{});
     S.rev = d.rev||0;
     S.folderUrl = d.folderUrl||''; S.sheetUrl = d.sheetUrl||'';
+    S.srvQuotes = ('quotes' in d) && ('quoteLines' in d);
     S.conflict = false; pending = false;
     persist(); setNet('ok','סונכרן ' + new Date().toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}));
     render();
@@ -1605,12 +1606,28 @@ function qUsedItems(){
 var QVIEWS = [['compare','השוואה'],['fixed','עלויות קבועות'],['norm','נרמול'],['sens','רגישות'],
               ['scen','תרחישים'],['detail','פירוט'],['tests','בדיקות']];
 
+/* אזהרה כשהשרת לא מכיר את לשוניות ההצעות — כלומר Apps Script לא נפרס מחדש */
+function qSrvWarn(){
+  if (!CFG.token || S.srvQuotes !== false) return '';
+  return '<div class="banner" style="flex-direction:column;align-items:stretch;gap:8px;margin:0">'+
+    '<div><b>ההצעות נשמרות רק במחשב הזה.</b> הגיליון בדרייב עדיין לא מכיר את לשוניות '+
+      '"הצעות מחיר" ו"שורות עלות", ולכן הן לא עוברות למחשבים אחרים.</div>'+
+    '<div style="font-size:12.5px;line-height:1.8">'+
+      'לתיקון, פעם אחת: בגיליון ← <b>תוספים / Extensions ← Apps Script</b>, להדביק את '+
+      '<b>Code.gs</b> המעודכן, להריץ את הפונקציה <b>setup</b>, ואז '+
+      '<b>Deploy ← Manage deployments ← עיפרון ← Version: New version ← Deploy</b>. '+
+      'הנתונים שכאן לא יאבדו — הם יישלחו לגיליון בשמירה הראשונה שאחרי הפריסה.</div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
+      (S.sheetUrl ? '<a class="btn sm" href="'+esc(S.sheetUrl)+'" target="_blank" rel="noopener">פתח את הגיליון</a>' : '')+
+      '<button class="btn sm" data-act="pull">בדוק שוב</button></div></div>';
+}
+
 function vQuotes(){
   var body = S.quotes.length || S.qView === 'tests' || S.qView === 'fixed' ? {
     compare: qvCompare, fixed: qvFixed, norm: qvNorm, sens: qvSens,
     scen: qvScen, detail: qvDetail, tests: qvTests
   }[S.qView || 'compare']() : qvEmpty();
-  return '<div class="grid">' + qParams() +
+  return '<div class="grid">' + qSrvWarn() + qParams() +
     '<div class="seg" style="align-self:flex-start">' + QVIEWS.map(function(v){
       return '<button data-act="q.view" data-v="'+v[0]+'"'+(S.qView===v[0]?' class="on"':'')+'>'+v[1]+'</button>';
     }).join('') + '</div>' + body + '</div>';
@@ -2298,7 +2315,14 @@ function syncModal(){
         '<span style="flex:1"></span>'+
         '<button class="btn danger sm" data-act="logout">יציאה מהמכשיר</button>'+
       '</div>'+
-      '<div style="font-size:12px;color:var(--green);margin-top:10px;min-height:16px">'+esc(S.syncMsg)+'</div></div>'+
+      '<div style="font-size:12px;color:var(--green);margin-top:10px;min-height:16px">'+esc(S.syncMsg)+'</div>'+
+      (S.srvQuotes === false
+        ? '<div style="font-size:12px;color:var(--clay);margin-top:4px;line-height:1.7">'+
+            '<b>⚠ הגיליון לא מכיר את לשוניות ההצעות.</b> צריך להדביק את Code.gs המעודכן, '+
+            'להריץ <b>setup</b> ולפרוס מחדש — אחרת "הצעות מחיר" נשמר רק במחשב הזה.</div>'
+        : S.srvQuotes === true
+        ? '<div style="font-size:12px;color:var(--green);margin-top:4px">✓ הגיליון מסונכרן, כולל לשוניות ההצעות</div>'
+        : '')+'</div>'+
 
     '<div class="box"><h4>2. מסמכים ו-PDF</h4>'+
       '<p>קבצים נשמרים בתיקייה "מסמכים וחוזים" בתוך תיקיית הדרייב — ונפתחים מכל מחשב או טלפון.</p>'+
