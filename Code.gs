@@ -5,8 +5,8 @@
  * התקנה (פעם אחת):
  *  1. פתח את תיקיית הדרייב שיצרת → חדש → Google Sheets (גיליון ריק).
  *  2. בגיליון: Extensions / תוספים ← Apps Script.
- *  3. מחק את מה שיש שם, הדבק את כל הקובץ הזה, ושמור.
- *  4. שנה את SECRET למטה לסיסמה משלך.
+ *  3. מחק את מה שיש שם, הדבק את Code.local.gs (הקובץ הזה + הסיסמה), ושמור.
+ *  4. SECRET ריק ב-git (ה-repo ציבורי). הסיסמה נכתבת רק ב-Code.local.gs.
  *  5. הרץ את הפונקציה setup  (בוחרים אותה למעלה ולוחצים Run). אשר הרשאות.
  *  6. Deploy ← New deployment ← Web app
  *        Execute as:      Me
@@ -83,10 +83,32 @@ const SCHEMA = {
     cols: ['id', 'שייך ל', 'מזהה', 'שם הקובץ', 'קישור', 'סוג'],
     keys: ['id', 'ownerType', 'ownerId', 'name', 'url', 'mime'],
     types: ['s', 's', 's', 's', 's', 's']
+  },
+  // תפריט הקייטרינג: שורה לכל מנה. רשימת המנות עצמה כתובה בדשבורד (MENU),
+  // כאן נשמרים רק הסימונים. "מזהה" קבוע (למשל sal3) — לא לשנות ידנית.
+  // needsSheet: הלשונית נוצרת רק ב-setup. כל עוד היא לא קיימת, load לא מחזיר
+  // את המפתח menu ו-save מדלג עליו, כך שהדשבורד יודע שצריך להריץ setup.
+  // text: כל העמודות נכתבות כטקסט רגיל, כדי ש-"1/2" לא יהפוך לתאריך
+  // ו-"=בדיקה" לא יהפוך לנוסחה.
+  menu: {
+    sheet: 'תפריט',
+    cols: ['מזהה', 'קטגוריה', 'עמדה', 'מנה', 'תוספת תשלום', 'סימון', 'ציון', 'תיקון / הערה', 'נוסף ידנית'],
+    keys: ['id', 'sec', 'parent', 'text', 'paid', 's', 'r', 'n', 'own'],
+    types: ['s', 's', 's', 's', 'b', 's', 'r', 's', 'b'],
+    // בקוד באנגלית, בגיליון בעברית
+    maps: {
+      sec: { st: 'עמדות', sal: 'סלטים', main: 'מנות עיקריות', des: 'פטיסיירי', aft: 'אפטר פארטי' },
+      s: { yes: 'בוחרים', maybe: 'מתלבטים', no: 'לא' }
+    },
+    lists: { s: ['בוחרים', 'מתלבטים', 'לא'], r: ['1', '2', '3', '4', '5'] },
+    needsSheet: true,
+    text: true
   }
 };
 
 const SETTINGS_SHEET = 'הגדרות';
+/** מפתחות בלשונית "הגדרות" שנכתבים תמיד כטקסט רגיל (הערות חופשיות). */
+const TEXT_SETTINGS = ['הערות תפריט', 'תפריט קייטרינג'];
 
 /* ════════════════════════════ נקודות כניסה ════════════════════════════ */
 
@@ -103,6 +125,9 @@ function doPost(e) {
 function route(req) {
   try {
     if (req.action === 'ping') return { ok: true, version: 1 };
+    // SECRET ריק = הודבקה הגרסה מ-git במקום Code.local.gs. בלי הבדיקה הזו
+    // כל מי שישלח סיסמה ריקה היה נכנס.
+    if (!String(SECRET)) return { ok: false, error: 'SECRET ריק ב-Code.gs — יש להדביק את Code.local.gs' };
     if (String(req.token || '') !== String(SECRET)) return { ok: false, error: 'סיסמה שגויה' };
 
     switch (req.action) {
@@ -129,6 +154,7 @@ function readAll() {
   var ss = SpreadsheetApp.getActive();
   var out = { settings: readSettings() };
   Object.keys(SCHEMA).forEach(function (name) {
+    if (SCHEMA[name].needsSheet && !ss.getSheetByName(SCHEMA[name].sheet)) return;  // עוד לא הורץ setup
     out[name] = readSheet(ss, SCHEMA[name]);
   });
   out.rev = Number(out.settings.rev || 0);
@@ -162,6 +188,7 @@ function readSheet(ss, def) {
     def.keys.forEach(function (k, i) {
       var p = idx[i];
       o[k] = decodeCell(p >= 0 ? r[p] : '', def.types[i]);
+      if (def.maps && def.maps[k]) o[k] = fromSheet(def.maps[k], o[k]);
     });
     if (!o.id) o.id = uid();
     rows.push(o);
@@ -180,7 +207,20 @@ function decodeCell(v, type) {
     if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
     return String(v || '').trim();
   }
+  if (type === 'r') {                      // ציון 1–5; ריק או ערך אחר = אין ציון
+    var r = Number(String(v === null || v === undefined ? '' : v).trim());
+    return r >= 1 && r <= 5 ? Math.round(r) : 0;
+  }
   return v === null || v === undefined ? '' : String(v).trim();
+}
+
+/** "בוחרים" → yes. ערך שכבר באנגלית, או ערך לא מוכר, נשאר כמו שהוא. */
+function fromSheet(map, v) {
+  for (var k in map) if (map[k] === v) return k;
+  return v;
+}
+function toSheet(map, v) {
+  return Object.prototype.hasOwnProperty.call(map, v) ? map[v] : v;
 }
 
 function readSettings() {
@@ -211,8 +251,11 @@ function saveAll(req) {
 
     var ss = SpreadsheetApp.getActive();
     var data = req.data || {};
+    // אוסף שלא נשלח (טאב ישן שלא מכיר אותו) — לא נוגעים בלשונית שלו.
     Object.keys(SCHEMA).forEach(function (name) {
-      if (data[name]) writeSheet(ss, SCHEMA[name], data[name]);
+      if (!data[name]) return;
+      if (SCHEMA[name].needsSheet && !ss.getSheetByName(SCHEMA[name].sheet)) return;  // עוד לא הורץ setup
+      writeSheet(ss, SCHEMA[name], data[name]);
     });
     if (data.settings) writeSettings(data.settings);
 
@@ -234,7 +277,10 @@ function writeSheet(ss, def, rows) {
   sh.getRange(1, 1, 1, width).setValues([def.cols]);
 
   var out = rows.map(function (r) {
-    return def.keys.map(function (k, i) { return encodeCell(r[k], def.types[i]); });
+    return def.keys.map(function (k, i) {
+      var v = encodeCell(r[k], def.types[i]);
+      return def.maps && def.maps[k] ? toSheet(def.maps[k], v) : v;
+    });
   });
 
   var lastRow = sh.getMaxRows();
@@ -243,13 +289,38 @@ function writeSheet(ss, def, rows) {
   }
   if (out.length) {
     if (sh.getMaxRows() < out.length + 1) sh.insertRowsAfter(sh.getMaxRows(), out.length + 1 - sh.getMaxRows());
-    sh.getRange(2, 1, out.length, width).setValues(out);
+    if (def.text) writeAsText(sh, def, out);
+    else sh.getRange(2, 1, out.length, width).setValues(out);
   }
+}
+
+/**
+ * כותב כל עמודה כטקסט רגיל, בדיוק כפי שהערך נשלח. פורמט "@" לבדו לא
+ * מספיק: setValues עדיין מפענח "=…" כנוסחה. ערך Rich Text לא עובר פענוח,
+ * ולכן "=בדיקה", "+בדיקה" ו-"1/2" חוזרים כמו שנשלחו, בלי גרש מוביל
+ * שהיה מצטבר בכל שמירה. עמודות עם רשימה נפתחת ("סימון", "ציון") נכתבות
+ * ב-setValues: הערכים שם תמיד מתוך הרשימה, ו-Rich Text בתא עם רשימה
+ * נפתחת לא בטוח.
+ */
+function writeAsText(sh, def, out) {
+  def.keys.forEach(function (k, i) {
+    var col = sh.getRange(2, i + 1, out.length, 1);
+    col.setNumberFormat('@');
+    if (def.lists && def.lists[k]) {
+      col.setValues(out.map(function (row) { return [row[i]]; }));
+    } else {
+      col.setRichTextValues(out.map(function (row) {
+        var v = row[i];
+        return [SpreadsheetApp.newRichTextValue().setText(v === null || v === undefined ? '' : String(v)).build()];
+      }));
+    }
+  });
 }
 
 function encodeCell(v, type) {
   if (type === 'n') return v === '' || v === null || v === undefined ? 0 : Number(v) || 0;
   if (type === 'b') return v ? 'כן' : '';
+  if (type === 'r') return Number(v) >= 1 && Number(v) <= 5 ? String(Math.round(Number(v))) : '';
   return v === null || v === undefined ? '' : v;
 }
 
@@ -265,10 +336,19 @@ function setSetting(key, value) {
   if (!sh) { sh = SpreadsheetApp.getActive().insertSheet(SETTINGS_SHEET); sh.getRange(1, 1, 1, 2).setValues([['מפתח', 'ערך']]); }
   var last = Math.max(sh.getLastRow(), 1);
   var keys = last > 1 ? sh.getRange(2, 1, last - 1, 1).getValues() : [];
+  var row = last + 1;
   for (var i = 0; i < keys.length; i++) {
-    if (String(keys[i][0]).trim() === key) { sh.getRange(i + 2, 2).setValue(value); return; }
+    if (String(keys[i][0]).trim() === key) { row = i + 2; break; }
   }
-  sh.getRange(last + 1, 1, 1, 2).setValues([[key, value]]);
+  if (row === last + 1) sh.getRange(row, 1).setValue(key);
+  var cell = sh.getRange(row, 2);
+  if (TEXT_SETTINGS.indexOf(key) >= 0) writeTextCell(cell, value);   // הערות חופשיות: בלי נוסחאות ותאריכים
+  else cell.setValue(value);
+}
+
+function writeTextCell(cell, value) {
+  cell.setNumberFormat('@');
+  cell.setRichTextValue(SpreadsheetApp.newRichTextValue().setText(value === null || value === undefined ? '' : String(value)).build());
 }
 
 function getRev() {
@@ -348,54 +428,70 @@ function alignColumns(sh, def) {
 }
 
 /**
- * מריצים פעם אחת: בונה את כל הלשוניות, הכותרות, עיצוב ונתוני התחלה.
- * הרצה חוזרת לא מוחקת נתונים קיימים – רק משלימה לשוניות חסרות.
+ * בונה לשוניות שחסרות: כותרות, עיצוב ונתוני התחלה.
+ * מותר להריץ שוב ושוב. לשונית שכבר קיימת לא משתנה בכלל: לא הכותרות,
+ * לא העיצוב ולא הנתונים. גם Sheet1 / גיליון1 לא נמחקים.
+ * עמודות חסרות בלשונית קיימת לא נוספות: הכתיבה (writeSheet) היא לפי
+ * מיקום, ולכן הוספת עמודה באמצע הייתה מזיזה נתונים. (alignColumns נשאר
+ * בקובץ, אבל setup כבר לא קורא לו.)
  */
 function setup() {
   var ss = SpreadsheetApp.getActive();
   ss.setSpreadsheetLocale('he_IL');
+  var created = [];
 
   Object.keys(SCHEMA).forEach(function (name) {
     var def = SCHEMA[name];
-    var sh = ss.getSheetByName(def.sheet);
-    var fresh = !sh;
-    if (fresh) sh = ss.insertSheet(def.sheet);
-    if (!fresh) alignColumns(sh, def);   // גיליון ותיק – משלימים עמודות חדשות במקום הנכון
+    if (ss.getSheetByName(def.sheet)) return;          // קיימת — לא נוגעים
+    var sh = ss.insertSheet(def.sheet);
+    created.push(def.sheet);
     sh.setRightToLeft(true);
     sh.getRange(1, 1, 1, def.cols.length).setValues([def.cols])
       .setFontWeight('bold').setBackground('#3E5D50').setFontColor('#F5F2ED');
     sh.setFrozenRows(1);
-    sh.hideColumns(1); // עמודת id – טכנית
     // עמודות טקסט (טלפון, איש קשר, id…) מקבלות פורמט "טקסט רגיל",
     // אחרת גוגל מזהה 0527283843 כמספר ובולעת את ה-0 המוביל.
     var rows = Math.max(sh.getMaxRows() - 1, 1);
     def.types.forEach(function (t, i) {
-      if (t === 's') sh.getRange(2, i + 1, rows, 1).setNumberFormat('@');
+      if (def.text || t === 's') sh.getRange(2, i + 1, rows, 1).setNumberFormat('@');
     });
-    if (fresh && SEED[name]) SEED[name].forEach(function (r) { appendRow(def, r); });
+    // רשימות נפתחות (בתפריט: "סימון" ו"ציון")
+    Object.keys(def.lists || {}).forEach(function (k) {
+      var col = def.keys.indexOf(k) + 1;
+      sh.getRange(2, col, rows, 1).setDataValidation(
+        SpreadsheetApp.newDataValidation().requireValueInList(def.lists[k], true).setAllowInvalid(false).build());
+    });
+    if (def.keys[0] === 'id' && def.cols[0] === 'id') {
+      sh.hideColumns(1);                                // עמודת id טכנית
+    } else {
+      // "מזהה" בתפריט נשאר גלוי לקריאה, אבל עריכה שלו מקפיצה אזהרה
+      sh.getRange(2, 1, rows, 1).setFontColor('#8C857B');
+      sh.getRange(1, 1, rows + 1, 1).protect().setDescription('מזהה קבוע — לא לשנות').setWarningOnly(true);
+    }
+    if (SEED[name]) SEED[name].forEach(function (r) { appendRow(def, r); });
     sh.autoResizeColumns(2, def.cols.length - 1);
   });
 
   var st = ss.getSheetByName(SETTINGS_SHEET);
-  var freshSettings = !st;
-  if (freshSettings) st = ss.insertSheet(SETTINGS_SHEET);
-  st.setRightToLeft(true);
-  st.getRange(1, 1, 1, 2).setValues([['מפתח', 'ערך']])
-    .setFontWeight('bold').setBackground('#3E5D50').setFontColor('#F5F2ED');
-  st.setFrozenRows(1);
-  st.setColumnWidth(1, 160); st.setColumnWidth(2, 200);
+  if (!st) {
+    st = ss.insertSheet(SETTINGS_SHEET);
+    created.push(SETTINGS_SHEET);
+    st.setRightToLeft(true);
+    st.getRange(1, 1, 1, 2).setValues([['מפתח', 'ערך']])
+      .setFontWeight('bold').setBackground('#3E5D50').setFontColor('#F5F2ED');
+    st.setFrozenRows(1);
+    st.setColumnWidth(1, 160); st.setColumnWidth(2, 200);
+    setSetting('עודכן לאחרונה', Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm'));
+  }
   // משלימים רק ערכים שחסרים — לא דורסים מה שכבר הוגדר
   var have = readSettings();
   if (!have['תאריך החתונה']) setSetting('תאריך החתונה', '2026-12-17');
   if (!have['תקציב מתוכנן']) setSetting('תקציב מתוכנן', 160000);
   if (!have.rev) setSetting('rev', 1);
-  setSetting('עודכן לאחרונה', Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm'));
 
-  var def0 = ss.getSheetByName('Sheet1') || ss.getSheetByName('גיליון1');
-  if (def0 && ss.getSheets().length > 1) ss.deleteSheet(def0);
-
-  ss.setActiveSheet(ss.getSheetByName(SCHEMA.guests.sheet));
+  if (created.length) ss.setActiveSheet(ss.getSheetByName(created[0]));
   filesFolder();
+  Logger.log(created.length ? 'נוצרו לשוניות: ' + created.join(', ') : 'כל הלשוניות כבר קיימות — לא שונה דבר');
   // חלונית הסיום היא נוי בלבד. getUi() עובד רק כשההרצה מגיעה מתוך הגיליון;
   // מעורך הסקריפט הוא זורק — ואסור שחלונית הודעה תיראה כאילו ההתקנה נכשלה.
   var done = 'הגיליון מוכן ✓   עכשיו: פרוס ← ניהול פריסות ← עיפרון ← גרסה: גרסה חדשה ← פרוס';
@@ -461,3 +557,51 @@ var SEED = {
 SEED.guests.forEach(function (g) {
   g.chance = g.rsvp === 'אישר' ? 'גבוהה' : g.rsvp === 'לא מגיע' ? 'נמוכה' : 'בינונית';
 });
+
+/* ════════════════════════════ בדיקה ════════════════════════════ */
+
+/**
+ * בדיקה חד-פעמית מול גוגל שיטס האמיתי: האם טקסט חוזר בדיוק כפי שנשלח.
+ * יוצרת לשונית זמנית, כותבת אליה פעמיים באותה דרך שבה נשמר התפריט
+ * (וגם תא בודד כמו "הערות תפריט"), קוראת חזרה, ומוחקת את הלשונית הזמנית.
+ * לא נוגעת באף לשונית אחרת. התוצאה ב-Execution log.
+ */
+function testMenuRoundTrip() {
+  var ss = SpreadsheetApp.getActive();
+  var name = 'בדיקת טקסט זמנית';
+  if (ss.getSheetByName(name)) throw new Error('הלשונית "' + name + '" כבר קיימת — מחקו אותה ידנית והריצו שוב');
+  var def = JSON.parse(JSON.stringify(SCHEMA.menu));
+  def.sheet = name;
+  var samples = ['=בדיקה', '+בדיקה', '1/2', '-3', "'גרש", '0527283843', '12/05/2026', 'שורה\nשנייה'];
+  var rows = samples.map(function (t, i) {
+    return { id: 't' + i, sec: 'sal', parent: '', text: t, paid: i % 2 === 0, s: ['yes', 'maybe', 'no', ''][i % 4],
+             r: i % 6, n: t, own: true };
+  });
+  var sh = ss.insertSheet(name);
+  var bad = [];
+  try {
+    for (var round = 1; round <= 2; round++) {
+      writeSheet(ss, def, rows);
+      SpreadsheetApp.flush();
+      var back = readSheet(ss, def);
+      rows.forEach(function (want, i) {
+        var got = back[i] || {};
+        def.keys.forEach(function (k) {
+          var w = k === 'r' ? (want.r >= 1 && want.r <= 5 ? want.r : 0) : want[k];
+          if (String(got[k]) !== String(w)) bad.push('סבב ' + round + ', ' + want.id + '.' + k + ': נשלח ' + JSON.stringify(w) + ' חזר ' + JSON.stringify(got[k]));
+        });
+      });
+      rows = back;                       // הסבב השני שומר את מה שנקרא — כמו טעינה ושמירה חוזרת
+    }
+    var cell = sh.getRange(20, 2);
+    samples.forEach(function (t) {
+      writeTextCell(cell, t); SpreadsheetApp.flush();
+      writeTextCell(cell, cell.getValue()); SpreadsheetApp.flush();
+      if (cell.getValue() !== t) bad.push('תא הגדרות: נשלח ' + JSON.stringify(t) + ' חזר ' + JSON.stringify(cell.getValue()));
+    });
+  } finally {
+    ss.deleteSheet(sh);
+  }
+  Logger.log(bad.length ? '✗ נמצאו הבדלים:\n' + bad.join('\n') : '✓ כל הערכים חזרו בדיוק כפי שנשלחו (2 סבבים)');
+  return bad;
+}
